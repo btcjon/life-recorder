@@ -54,6 +54,7 @@ APP = """<!doctype html>
     <h1>Life Recorder</h1>
     <nav aria-label="Library">
       <button id="tab-recordings" type="button" aria-pressed="true">Recordings</button>
+      <button id="tab-digest" type="button" aria-pressed="false">Digest</button>
       <button id="tab-people" type="button" aria-pressed="false">People</button>
     </nav>
     <label class="day-control">Day <input id="day" type="date"></label>
@@ -62,7 +63,8 @@ APP = """<!doctype html>
   <details id="filters" open>
     <summary>Filters</summary>
     <div class="filter-body">
-      <label>Search <input id="search" type="search" placeholder="Search recordings"></label>
+      <label>Search <input id="search" type="search" placeholder="Search recordings (/)"></label>
+      <label><input id="search-all-days" type="checkbox"> All days</label>
       <label><input id="show-all" type="checkbox"> Show quiet/pending</label>
     </div>
   </details>
@@ -73,6 +75,13 @@ APP = """<!doctype html>
     <aside id="list" aria-label="Recordings"><p class="meta">Loading recordings…</p></aside>
     <section id="pane" tabindex="-1" aria-live="polite"></section>
   </div>
+  <section id="digest-view" hidden>
+    <div class="digest-head">
+      <h2>Daily Digest</h2>
+      <button id="copy-digest" type="button">Copy Markdown</button>
+    </div>
+    <div id="digest-body"><p class="meta">Select a day to view its digest.</p></div>
+  </section>
   <section id="people-view" hidden>
     <h2>People</h2>
     <div id="people"></div>
@@ -118,11 +127,24 @@ button:focus-visible, select:focus-visible, input:focus-visible, .row:focus-visi
 header label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
 #status { margin: 0 0 0 auto; color: var(--muted); font-size: 12px; }
 #library { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; }
-aside, #pane, #people-view { overflow: auto; min-height: 0; }
+aside, #pane, #people-view, #digest-view { overflow: auto; min-height: 0; }
 aside { min-width: 280px; max-width: 320px; width: var(--sidebar); padding: 14px 12px; background: var(--rail); border-right: 1px solid var(--line); }
 #pane { padding: 28px clamp(22px, 5vw, 64px) 80px; }
 #pane > * { max-width: 860px; }
-#people-view { padding: 28px clamp(22px, 5vw, 64px) 100px; }
+#people-view, #digest-view { padding: 28px clamp(22px, 5vw, 64px) 100px; }
+#digest-view > * { max-width: 860px; }
+.digest-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.digest-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.stat-card { border: 1px solid var(--line); background: var(--surface); border-radius: 11px; padding: 12px; }
+.stat-value { font-size: 20px; font-weight: 650; }
+.intel-item { border: 1px solid var(--line); background: var(--surface); border-radius: 11px; padding: 12px; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.intel-item.done { opacity: .6; text-decoration: line-through; }
+.intel-actions { display: flex; gap: 6px; }
+.talk-bar { height: 8px; border-radius: 999px; background: #edf0f4; overflow: hidden; margin-top: 6px; }
+.talk-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+.word-token { cursor: pointer; border-radius: 4px; padding: 0 1px; }
+.word-token:hover { background: var(--accent-soft); color: #184b9f; }
+mark { background: #fff0a8; color: inherit; border-radius: 3px; padding: 0 2px; }
 .row, .item, .person, .group { border: 1px solid var(--line); padding: 12px; margin: 0 0 9px; background: var(--surface); border-radius: 11px; box-shadow: 0 1px 2px rgba(24,33,47,.035); }
 .row { width: 100%; text-align: left; cursor: pointer; font-weight: 500; }
 .row[aria-current="true"] { border-color: #9fbbef; background: var(--accent-soft); box-shadow: 0 0 0 1px rgba(36,95,204,.08); }
@@ -185,13 +207,13 @@ summary { cursor: pointer; color: var(--muted); }
   #filters .filter-body input[type="search"] { min-width: 0; width: 100%; }
   #status { width: 100%; margin: 0; }
   #library { display: block; height: auto; min-height: 0; }
-  aside, #pane, #people-view { overflow: visible; min-width: 0; }
+  aside, #pane, #people-view, #digest-view { overflow: visible; min-width: 0; }
   aside { width: auto; max-width: none; min-width: 0; padding: 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); border-right: 0; }
   #pane { padding: 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-bottom: 96px; }
-  #people-view { padding: 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-bottom: 96px; }
+  #people-view, #digest-view { padding: 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); padding-bottom: 96px; }
   body.mobile-list #pane { display: none; }
   body.mobile-detail aside { display: none; }
-  body.mobile-list #player-bar, body.mobile-people #player-bar { display: none; }
+  body.mobile-list #player-bar, body.mobile-people #player-bar, body.mobile-digest #player-bar { display: none; }
   #back-recordings { display: inline-flex; align-items: center; }
   .popover { position: static; width: 100%; max-width: none; margin-top: 8px; }
   .popover input, .popover select { min-width: 0; width: 100%; }
@@ -206,7 +228,7 @@ summary { cursor: pointer; color: var(--muted); }
   html, body { height: 100%; overflow: hidden; }
   header, #player-bar, #help { flex: 0 0 auto; }
   main { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-  #library, #people-view { flex: 1 1 auto; min-height: 0; }
+  #library, #people-view, #digest-view { flex: 1 1 auto; min-height: 0; }
   #filters { display: contents; }
   #filters > summary { display: none; }
   #filters .filter-body { display: contents; }
@@ -237,9 +259,13 @@ JS = r"""
   const list = document.getElementById("list");
   const pane = document.getElementById("pane");
   const search = document.getElementById("search");
+  const searchAllDays = document.getElementById("search-all-days");
   const showAll = document.getElementById("show-all");
   const peoplePane = document.getElementById("people");
   const peopleView = document.getElementById("people-view");
+  const digestView = document.getElementById("digest-view");
+  const digestBody = document.getElementById("digest-body");
+  const copyDigest = document.getElementById("copy-digest");
   const library = document.getElementById("library");
   const player = document.getElementById("player");
   const nowPlaying = document.getElementById("now-playing");
@@ -248,9 +274,14 @@ JS = r"""
   const playOriginal = document.getElementById("play-original");
   const playEnhanced = document.getElementById("play-enhanced");
   const tabRecordings = document.getElementById("tab-recordings");
+  const tabDigest = document.getElementById("tab-digest");
   const tabPeople = document.getElementById("tab-people");
   const filters = document.getElementById("filters");
   let payload = null;
+  let digestPayload = null;
+  let globalSearchResults = null;
+  let globalSearchTimer = null;
+  let globalSearchSeq = 0;
   let audioUrl = null;
   let loadedAudioId = null;
   let audioController = null;
@@ -376,6 +407,9 @@ JS = r"""
     const pending = !!detail.voice_pending;
     const changed = current.speakerStamp !== stamp || !Array.isArray(current.speakers);
     current.speakers = detail.speakers || [];
+    current.words = detail.words || [];
+    if (typeof detail.bookmarked === "boolean") current.bookmarked = detail.bookmarked;
+    if (typeof detail.bookmark_note === "string") current.bookmark_note = detail.bookmark_note;
     current.speakerStamp = stamp;
     current.reviewState = "ready";
     current.reviewTries = 0;
@@ -431,9 +465,86 @@ JS = r"""
   function setView(next) {
     view = next;
     tabRecordings.setAttribute("aria-pressed", String(view === "recordings"));
+    tabDigest.setAttribute("aria-pressed", String(view === "digest"));
     tabPeople.setAttribute("aria-pressed", String(view === "people"));
     library.hidden = view !== "recordings";
+    digestView.hidden = view !== "digest";
     peopleView.hidden = view !== "people";
+    if (view === "digest") loadDigest();
+    render();
+  }
+  async function loadDigest() {
+    if (!day.value) return;
+    digestBody.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "meta";
+    loading.textContent = "Loading digest…";
+    digestBody.appendChild(loading);
+    try {
+      const response = await fetch("/v1/days/" + day.value + "/digest", { headers: authHeaders(), cache: "no-store" });
+      if (!response.ok) throw new Error("digest");
+      digestPayload = await response.json();
+      if (view === "digest") renderDigest();
+    } catch (error) {
+      digestBody.replaceChildren();
+      const err = document.createElement("p");
+      err.className = "meta";
+      err.textContent = "Could not load digest for this day.";
+      digestBody.appendChild(err);
+    }
+  }
+  function appendSnippet(target, text) {
+    const parts = String(text || "").split(/(\[\[.*?\]\])/g);
+    for (const part of parts) {
+      if (part.startsWith("[[") && part.endsWith("]]")) {
+        const mark = document.createElement("mark");
+        mark.textContent = part.slice(2, -2);
+        target.appendChild(mark);
+      } else if (part) {
+        target.appendChild(document.createTextNode(part));
+      }
+    }
+  }
+  function runGlobalSearch() {
+    clearTimeout(globalSearchTimer);
+    const q = (search.value || "").trim();
+    if (!searchAllDays.checked || !q) {
+      globalSearchResults = null;
+      render();
+      return;
+    }
+    const seq = ++globalSearchSeq;
+    globalSearchTimer = setTimeout(async () => {
+      try {
+        const response = await fetch("/v1/search?q=" + encodeURIComponent(q) + "&limit=50", { headers: authHeaders(), cache: "no-store" });
+        if (seq !== globalSearchSeq) return;
+        if (!response.ok) throw new Error("search");
+        globalSearchResults = await response.json();
+        render();
+      } catch (error) {
+        if (seq !== globalSearchSeq) return;
+        globalSearchResults = { query: q, total: 0, results: [], error: true };
+        render();
+      }
+    }, 180);
+  }
+  async function jumpToChunk(targetDay, chunkId) {
+    view = "recordings";
+    tabRecordings.setAttribute("aria-pressed", "true");
+    tabDigest.setAttribute("aria-pressed", "false");
+    tabPeople.setAttribute("aria-pressed", "false");
+    library.hidden = false;
+    digestView.hidden = true;
+    peopleView.hidden = true;
+    selectedId = chunkId;
+    selectedKind = "chunk";
+    if (day.value !== targetDay) {
+      day.value = targetDay;
+      await loadDay();
+      selectedId = chunkId;
+      selectedKind = "chunk";
+    }
+    if (isMobile()) mobileDetailOpen = true;
     render();
   }
   function identityState(turn) {
@@ -595,6 +706,50 @@ JS = r"""
   player.addEventListener("ended", updateCardPlayback);
   function renderList() {
     list.replaceChildren();
+    if (searchAllDays.checked && (search.value || "").trim()) {
+      if (!globalSearchResults) {
+        listMessage("Searching all days…");
+        return;
+      }
+      const hits = globalSearchResults.results || [];
+      const headerNote = document.createElement("div");
+      headerNote.className = "meta";
+      headerNote.textContent = globalSearchResults.error
+        ? "Search unavailable."
+        : (globalSearchResults.total + " match" + (globalSearchResults.total === 1 ? "" : "es") + " across all days");
+      list.appendChild(headerNote);
+      for (const hit of hits) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "row";
+        row.setAttribute("aria-current", selectedKind === "chunk" && hit.chunk_id === selectedId ? "true" : "false");
+        const title = document.createElement("div");
+        title.textContent = (hit.bookmarked ? "★ " : "") + (hit.started_local || hit.started) + " · " + Number(hit.duration || 0).toFixed(0) + "s";
+        const peek = document.createElement("div");
+        peek.className = "preview meta";
+        appendSnippet(peek, hit.snippet || preview(hit.transcript));
+        const who = (hit.people || []).map((p) => p.name).join(", ");
+        const metaRow = document.createElement("div");
+        metaRow.className = "meta";
+        metaRow.textContent = [hit.day, who].filter(Boolean).join(" · ");
+        row.appendChild(title);
+        row.appendChild(peek);
+        row.appendChild(metaRow);
+        row.addEventListener("click", () => {
+          searchAllDays.checked = false;
+          globalSearchResults = null;
+          jumpToChunk(hit.day, hit.chunk_id);
+        });
+        list.appendChild(row);
+      }
+      if (!hits.length && !globalSearchResults.error) {
+        const empty = document.createElement("p");
+        empty.className = "meta";
+        empty.textContent = "No matches found across all days.";
+        list.appendChild(empty);
+      }
+      return;
+    }
     for (const item of payload.intervals || []) {
       const node = document.createElement("div");
       node.className = "item";
@@ -657,7 +812,7 @@ JS = r"""
       row.id = "recording-" + chunk.id;
       row.setAttribute("aria-current", selectedKind === "chunk" && chunk.id === selectedId ? "true" : "false");
       const title = document.createElement("div");
-      title.textContent = (chunk.started_local || chunk.started || "Recording") + " · " + Number(chunk.duration || 0).toFixed(0) + "s";
+      title.textContent = (chunk.bookmarked ? "★ " : "") + (chunk.started_local || chunk.started || "Recording") + " · " + Number(chunk.duration || 0).toFixed(0) + "s";
       const peek = document.createElement("div");
       peek.className = "preview meta";
       peek.textContent = preview(chunk.transcript);
@@ -1007,9 +1162,26 @@ JS = r"""
       player.play().catch(() => {});
       updateCardPlayback();
     });
+    const bookmarkBtn = document.createElement("button");
+    bookmarkBtn.type = "button";
+    bookmarkBtn.id = "bookmark-btn";
+    bookmarkBtn.textContent = chunk.bookmarked ? "★ Bookmarked" : "☆ Bookmark";
+    bookmarkBtn.setAttribute("aria-pressed", String(!!chunk.bookmarked));
+    bookmarkBtn.addEventListener("click", async () => {
+      const next = !chunk.bookmarked;
+      const response = await fetch("/v1/chunks/" + chunk.id + "/bookmark", {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ bookmarked: next, note: chunk.bookmark_note || "" }),
+      });
+      if (!response.ok) return;
+      chunk.bookmarked = next;
+      render();
+    });
     modes.appendChild(transcriptBtn);
     modes.appendChild(turnsBtn);
     modes.appendChild(fullRecordingBtn);
+    modes.appendChild(bookmarkBtn);
     pane.appendChild(title);
     pane.appendChild(meta);
     pane.appendChild(modes);
@@ -1105,7 +1277,28 @@ JS = r"""
     if (detailMode === "transcript") {
       pane.appendChild(speakers);
       const body = document.createElement("p");
-      body.textContent = chunk.transcript || "No transcript yet.";
+      const words = Array.isArray(chunk.words) ? chunk.words : [];
+      if (words.length && chunk.audio_playable) {
+        for (const item of words) {
+          const span = document.createElement("span");
+          span.className = "word-token";
+          span.textContent = String(item.word || "") + " ";
+          const startSec = Number(item.startTime);
+          if (Number.isFinite(startSec)) {
+            span.title = "Jump to " + formatTime(startSec);
+            span.addEventListener("click", () => {
+              activeGroupKey = null;
+              clipStartTime = null;
+              clipStopTime = null;
+              player.currentTime = Math.max(0, startSec);
+              player.play().catch(() => {});
+            });
+          }
+          body.appendChild(span);
+        }
+      } else {
+        body.textContent = chunk.transcript || "No transcript yet.";
+      }
       pane.appendChild(body);
     } else {
       if (!groups.length) {
@@ -1221,16 +1414,169 @@ JS = r"""
       peoplePane.appendChild(row);
     }
   }
+  function renderDigest() {
+    digestBody.replaceChildren();
+    if (!digestPayload) {
+      const empty = document.createElement("p");
+      empty.className = "meta";
+      empty.textContent = "Loading digest…";
+      digestBody.appendChild(empty);
+      return;
+    }
+    const stats = document.createElement("div");
+    stats.className = "digest-stats";
+    const cards = [
+      ["Sessions", String(digestPayload.session_count || 0)],
+      ["Words", Number(digestPayload.total_words || 0).toLocaleString()],
+      ["Captured", (Number(digestPayload.total_spoken_seconds || 0) / 60).toFixed(1) + " min"],
+      ["Commitments", String((digestPayload.commitments || []).length)],
+      ["Decisions", String((digestPayload.decisions || []).length)],
+      ["Bookmarks", String((digestPayload.bookmarks || []).length)],
+    ];
+    for (const [label, val] of cards) {
+      const card = document.createElement("div");
+      card.className = "stat-card";
+      const v = document.createElement("div");
+      v.className = "stat-value";
+      v.textContent = val;
+      const l = document.createElement("div");
+      l.className = "meta";
+      l.textContent = label;
+      card.appendChild(v);
+      card.appendChild(l);
+      stats.appendChild(card);
+    }
+    digestBody.appendChild(stats);
+
+    const talk = digestPayload.people_talk_time || [];
+    if (talk.length) {
+      const h = document.createElement("h3");
+      h.textContent = "People & Talk Time";
+      digestBody.appendChild(h);
+      for (const person of talk) {
+        const box = document.createElement("div");
+        box.className = "item";
+        const line = document.createElement("div");
+        line.textContent = person.name + " · " + (person.seconds / 60).toFixed(1) + " min (" + Math.round((person.share || 0) * 100) + "%)";
+        const bar = document.createElement("div");
+        bar.className = "talk-bar";
+        const fill = document.createElement("div");
+        fill.className = "talk-fill";
+        fill.style.width = Math.max(2, Math.round((person.share || 0) * 100)) + "%";
+        bar.appendChild(fill);
+        box.appendChild(line);
+        box.appendChild(bar);
+        digestBody.appendChild(box);
+      }
+    }
+
+    function renderIntelSection(titleText, items) {
+      if (!items || !items.length) return;
+      const h = document.createElement("h3");
+      h.textContent = titleText;
+      digestBody.appendChild(h);
+      for (const item of items) {
+        if (item.status === "dismissed") continue;
+        const row = document.createElement("div");
+        row.className = "intel-item" + (item.status === "done" ? " done" : "");
+        const left = document.createElement("div");
+        const txt = document.createElement("div");
+        txt.textContent = item.text;
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = [item.occurred_local, item.speaker_name].filter(Boolean).join(" · ");
+        left.appendChild(txt);
+        left.appendChild(meta);
+        const actions = document.createElement("div");
+        actions.className = "intel-actions";
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.textContent = "Open";
+        openBtn.addEventListener("click", () => jumpToChunk(digestPayload.day, item.chunk_id));
+        const doneBtn = document.createElement("button");
+        doneBtn.type = "button";
+        doneBtn.textContent = item.status === "done" ? "Reopen" : "Done";
+        doneBtn.addEventListener("click", async () => {
+          const next = item.status === "done" ? "open" : "done";
+          const res = await fetch("/v1/intelligence/" + item.id + "/status", {
+            method: "POST",
+            headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({ status: next }),
+          });
+          if (res.ok) { item.status = next; renderDigest(); }
+        });
+        const dismissBtn = document.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.textContent = "Dismiss";
+        dismissBtn.addEventListener("click", async () => {
+          const res = await fetch("/v1/intelligence/" + item.id + "/status", {
+            method: "POST",
+            headers: { ...authHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "dismissed" }),
+          });
+          if (res.ok) { item.status = "dismissed"; renderDigest(); }
+        });
+        actions.appendChild(openBtn);
+        actions.appendChild(doneBtn);
+        actions.appendChild(dismissBtn);
+        row.appendChild(left);
+        row.appendChild(actions);
+        digestBody.appendChild(row);
+      }
+    }
+
+    renderIntelSection("Commitments & Action Items", digestPayload.commitments);
+    renderIntelSection("Decisions", digestPayload.decisions);
+    renderIntelSection("Open Questions", digestPayload.questions);
+
+    const bookmarks = digestPayload.bookmarks || [];
+    if (bookmarks.length) {
+      const h = document.createElement("h3");
+      h.textContent = "Bookmarked Moments";
+      digestBody.appendChild(h);
+      for (const bm of bookmarks) {
+        const row = document.createElement("div");
+        row.className = "intel-item";
+        const left = document.createElement("div");
+        const txt = document.createElement("div");
+        txt.textContent = "★ " + (bm.note || bm.preview || "Bookmarked recording");
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = bm.started_local;
+        left.appendChild(txt);
+        left.appendChild(meta);
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.textContent = "Open";
+        openBtn.addEventListener("click", () => jumpToChunk(digestPayload.day, bm.chunk_id));
+        row.appendChild(left);
+        row.appendChild(openBtn);
+        digestBody.appendChild(row);
+      }
+    }
+    if (!digestPayload.chunk_count) {
+      const empty = document.createElement("p");
+      empty.className = "meta";
+      empty.textContent = "No completed recordings for this day yet.";
+      digestBody.appendChild(empty);
+    }
+  }
   function render() {
     if (!payload) return;
     const mobile = isMobile();
     document.body.classList.toggle("mobile-list", mobile && view === "recordings" && !mobileDetailOpen);
     document.body.classList.toggle("mobile-detail", mobile && view === "recordings" && mobileDetailOpen);
     document.body.classList.toggle("mobile-people", mobile && view === "people");
+    document.body.classList.toggle("mobile-digest", mobile && view === "digest");
     if (!mobile) mobileDetailOpen = false;
     if (view === "people") {
-      document.body.classList.remove("mobile-list", "mobile-detail");
+      document.body.classList.remove("mobile-list", "mobile-detail", "mobile-digest");
       renderPeople();
+      return;
+    }
+    if (view === "digest") {
+      document.body.classList.remove("mobile-list", "mobile-detail", "mobile-people");
+      renderDigest();
       return;
     }
     renderList();
@@ -1240,6 +1586,36 @@ JS = r"""
     if (event.key === "Escape" && openIdentityKey) {
       event.preventDefault();
       closePopover(true);
+      return;
+    }
+    const tag = (event.target && event.target.tagName) || "";
+    const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (event.key === "/" && !typing) {
+      event.preventDefault();
+      filters.open = true;
+      search.focus();
+      return;
+    }
+    if (typing || openIdentityKey || view !== "recordings") return;
+    if (event.key === " ") {
+      event.preventDefault();
+      if (player.src) {
+        if (player.paused) player.play().catch(() => {});
+        else player.pause();
+      }
+    } else if (event.key === "j" || event.key === "k") {
+      const chunks = visibleChunks();
+      if (!chunks.length) return;
+      const idx = chunks.findIndex((c) => c.id === selectedId);
+      const nextIdx = event.key === "j" ? Math.min(chunks.length - 1, idx + 1) : Math.max(0, idx - 1);
+      if (chunks[nextIdx]) {
+        selectedId = chunks[nextIdx].id;
+        selectedKind = "chunk";
+        render();
+      }
+    } else if (event.key === "b") {
+      const btn = document.getElementById("bookmark-btn");
+      if (btn) btn.click();
     }
   });
   document.addEventListener("pointerdown", (event) => {
@@ -1256,10 +1632,32 @@ JS = r"""
     closePopover(true);
   });
   tabRecordings.addEventListener("click", () => setView("recordings"));
+  tabDigest.addEventListener("click", () => setView("digest"));
   tabPeople.addEventListener("click", () => setView("people"));
-  document.getElementById("refresh").addEventListener("click", loadDay);
-  day.addEventListener("change", loadDay);
-  search.addEventListener("input", render);
+  copyDigest.addEventListener("click", async () => {
+    if (!digestPayload || !digestPayload.markdown) return;
+    try {
+      await navigator.clipboard.writeText(digestPayload.markdown);
+      copyDigest.textContent = "Copied!";
+      setTimeout(() => { copyDigest.textContent = "Copy Markdown"; }, 1500);
+    } catch (e) {}
+  });
+  document.getElementById("refresh").addEventListener("click", () => {
+    loadDay();
+    if (view === "digest") loadDigest();
+  });
+  day.addEventListener("change", () => {
+    loadDay();
+    if (view === "digest") loadDigest();
+  });
+  search.addEventListener("input", () => {
+    if (searchAllDays.checked) runGlobalSearch();
+    else render();
+  });
+  searchAllDays.addEventListener("change", () => {
+    if (searchAllDays.checked) runGlobalSearch();
+    else { globalSearchResults = null; render(); }
+  });
   showAll.addEventListener("change", render);
   playOriginal.addEventListener("click", () => { playbackKind = "original"; render(); });
   playEnhanced.addEventListener("click", () => { playbackKind = "enhanced"; render(); });
@@ -1492,6 +1890,47 @@ class ViewerHandler(BaseHTTPRequestHandler):
             return self._json(401, {"error": "Unauthorized"})
         if path == "/v1/days":
             return self._json(200, {"days": self._inbox().viewer_days()})
+        if path == "/v1/search":
+            params = parse_qs(parsed.query)
+            q = (params.get("q") or [""])[0]
+            day_from = (params.get("from") or [None])[0] or None
+            day_to = (params.get("to") or [None])[0] or None
+            person_id = (params.get("person_id") or [None])[0] or None
+            bookmarked_only = (params.get("bookmarked") or ["0"])[0] in ("1", "true", "yes")
+            try:
+                if day_from:
+                    datetime.strptime(day_from, "%Y-%m-%d")
+                if day_to:
+                    datetime.strptime(day_to, "%Y-%m-%d")
+                limit = int((params.get("limit") or ["50"])[0])
+                offset = int((params.get("offset") or ["0"])[0])
+            except ValueError:
+                return self._json(400, {"error": "Invalid search parameters"})
+            return self._json(200, self._inbox().search_transcripts(
+                q, day_from=day_from, day_to=day_to, person_id=person_id,
+                bookmarked_only=bookmarked_only, limit=limit, offset=offset,
+            ))
+        if path == "/v1/intelligence":
+            params = parse_qs(parsed.query)
+            day = (params.get("day") or [None])[0] or None
+            kind = (params.get("kind") or [None])[0] or None
+            item_status = (params.get("status") or [None])[0] or None
+            try:
+                if day:
+                    datetime.strptime(day, "%Y-%m-%d")
+                limit = int((params.get("limit") or ["100"])[0])
+                items = self._inbox().list_intelligence(day=day, kind=kind, status=item_status, limit=limit)
+            except ValueError:
+                return self._json(400, {"error": "Invalid intelligence parameters"})
+            return self._json(200, {"items": items})
+        if path == "/v1/export/hindsight":
+            params = parse_qs(parsed.query)
+            day = (params.get("day") or [""])[0]
+            try:
+                datetime.strptime(day, "%Y-%m-%d")
+            except ValueError:
+                return self._json(400, {"error": "Invalid day"})
+            return self._json(200, self._inbox().hindsight_export(day))
         if path.startswith("/v1/audio/"):
             chunk_id = path.removeprefix("/v1/audio/")
             row = self._inbox().receipt(chunk_id)
@@ -1511,6 +1950,13 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if not review:
                 return self._json(404, {"error": "Recording unavailable"})
             return self._json(200, review)
+        if path.startswith("/v1/days/") and path.endswith("/digest"):
+            day = path[len("/v1/days/"):-len("/digest")]
+            try:
+                datetime.strptime(day, "%Y-%m-%d")
+            except ValueError:
+                return self._json(400, {"error": "Invalid day"})
+            return self._json(200, self._inbox().daily_digest(day))
         if path.startswith("/v1/days/"):
             day = path.removeprefix("/v1/days/")
             try:
@@ -1572,6 +2018,24 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if self._inbox().keep_audio(chunk_id):
                 return self._json(200, {"kept": True})
             return self._json(404, {"error": "Audio unavailable"})
+        if path.startswith("/v1/chunks/") and path.endswith("/bookmark"):
+            chunk_id = path[len("/v1/chunks/"):-len("/bookmark")]
+            bookmarked = bool(body.get("bookmarked", True))
+            note = body.get("note", "")
+            tags = body.get("tags") if isinstance(body.get("tags"), list) else []
+            result = self._inbox().set_bookmark(chunk_id, bookmarked=bookmarked, note=note, tags=tags)
+            if result is None:
+                return self._json(404, {"error": "Recording unavailable"})
+            return self._json(200, result)
+        if path.startswith("/v1/intelligence/") and path.endswith("/status"):
+            item_id = path[len("/v1/intelligence/"):-len("/status")]
+            try:
+                updated = self._inbox().update_intelligence_status(item_id, str(body.get("status") or ""))
+            except ValueError:
+                return self._json(400, {"error": "Invalid status"})
+            if not updated:
+                return self._json(404, {"error": "Item unavailable"})
+            return self._json(200, updated)
         return self._json(404, {"error": "Not found"})
 
 

@@ -54,7 +54,7 @@ class ActivityShadowTests(unittest.TestCase):
         with self.inbox.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             cols = {row[1] for row in db.execute("PRAGMA table_info(chunks)")}
-        self.assertEqual(version, 8)
+        self.assertEqual(version, 9)
         self.assertIn("activity_decision", cols)
         self.assertIn("voice_extract_version", cols)
 

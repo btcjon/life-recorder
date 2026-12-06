@@ -11,7 +11,7 @@ SESSION_GAP = timedelta(minutes=15)
 MAX_MEETING = timedelta(hours=4)
 MAX_BODY = 4 * 1024
 MAX_FUTURE = timedelta(minutes=5)
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 ACTIVITY_VERSION = 1
 HOLD_RMS_DBFS = -60.0
 HOLD_PEAK_DBFS = -45.0
@@ -239,6 +239,10 @@ def migrate_schema(db) -> None:
         "INSERT OR IGNORE INTO voice_maintenance (id, recover_complete, startup_sweep_complete) VALUES (1, 0, 0)"
     )
     _purge_legacy_voice_embeddings(db)
+    import search_index as search_mod
+    import intelligence as intel_mod
+    search_mod.ensure_search_schema(db)
+    intel_mod.ensure_intelligence_schema(db)
     if version < SCHEMA_VERSION:
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 

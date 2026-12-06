@@ -1,0 +1,33 @@
+[Unit]
+Description=LifeRecorder Private Audio Receiver & Viewer (rig-big)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dev
+Group=dev
+UMask=0077
+WorkingDirectory=/data/OpenBot/Shared/apps/life-recorder
+Environment=HF_HOME=/data/OpenBot/Shared/apps/life-recorder/.runtime/models
+Environment=LIFE_RECORDER_ORT_THREADS=8
+EnvironmentFile=-/srv/life-recorder/access.env
+ExecStart=/data/OpenBot/Shared/apps/life-recorder/.venv/bin/python \
+  /data/OpenBot/Shared/apps/life-recorder/receiver/receiver.py \
+  --data-dir /srv/life-recorder \
+  --host 127.0.0.1 \
+  --port 8766 \
+  --engine parakeet \
+  --ffmpeg /data/OpenBot/Shared/apps/life-recorder/.runtime/bin/ffmpeg \
+  --parakeet-cli /data/OpenBot/Shared/apps/life-recorder/scripts/linux-audio-cli \
+  --parakeet-model-dir /data/OpenBot/Shared/apps/life-recorder/.runtime/models \
+  --vad-cli /data/OpenBot/Shared/apps/life-recorder/scripts/linux-audio-cli \
+  --no-enhance \
+  --viewer-remote-host lr.genr8ive.ai
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

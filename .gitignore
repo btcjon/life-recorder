@@ -33,6 +33,8 @@ days/
 .env
 .env.*
 .transcription-venv/
+.venv/
+.runtime/
 web/node_modules/
 web/vendor/
 web/dist/

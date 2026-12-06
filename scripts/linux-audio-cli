@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export HF_HOME="${HF_HOME:-$ROOT/.runtime/models}"
+export LIFE_RECORDER_ORT_THREADS="${LIFE_RECORDER_ORT_THREADS:-8}"
+exec "$ROOT/.venv/bin/python" "$ROOT/scripts/linux_audio_cli.py" "$@"

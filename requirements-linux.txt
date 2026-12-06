@@ -1,0 +1,5 @@
+onnx-asr[cpu,hub]>=0.12.0
+PyJWT[crypto]>=2.10.0
+numpy>=2.0.0
+scipy>=1.14.0
+soundfile>=0.13.0

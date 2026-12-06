@@ -26,9 +26,7 @@ from urllib.parse import urlparse
 
 import asr as asr_mod
 import detector as detector_mod
-import intelligence as intel_mod
 import meetings as meetings_mod
-import search_index as search_mod
 import viewer as viewer_mod
 import decoded_audio
 import diarization as diarization_mod
@@ -170,7 +168,6 @@ class Inbox:
                 attempts INTEGER NOT NULL DEFAULT 0, retry_at REAL NOT NULL DEFAULT 0,
                 error TEXT, received REAL NOT NULL)""")
             meetings_mod.migrate_schema(db)
-            intel_mod.backfill_missing_intelligence(db)
         # Recover a crash after a transcript transaction but before Markdown refresh.
         self.export()
         self.cleanup_completed()
@@ -235,9 +232,8 @@ class Inbox:
         word_count = len(cleaned.split())
         with self.lock:
             with self.connect() as db:
-                row = db.execute("SELECT duration, started FROM chunks WHERE id=?", (chunk_id,)).fetchone()
+                row = db.execute("SELECT duration FROM chunks WHERE id=?", (chunk_id,)).fetchone()
                 duration = float(row["duration"]) if row else 0.0
-                started_at = row["started"] if row else datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
                 density = (word_count / duration) if duration else 0.0
                 now = time.time()
                 summary = provenance.get("summary") or {}
@@ -254,8 +250,6 @@ class Inbox:
                      json.dumps(summary), word_count, density, now, audio_bytes,
                      now + RETENTION_SECONDS, json.dumps(words or []), chunk_id),
                 )
-                search_mod.upsert_chunk_fts(db, chunk_id, cleaned)
-                intel_mod.index_chunk_intelligence(db, chunk_id, cleaned, started_at)
             self.export()
             # Keep completed audio for playback and speaker enrichment, within bounded limits.
             self.cleanup_completed()
@@ -505,18 +499,10 @@ class Inbox:
         pending = 0
         errors = 0
         rows = self.list_chunks()
-        rows_by_id = {row["id"]: row for row in rows}
         with self.connect() as db:
             turn_counts = {row[0]: row[1] for row in db.execute(
                 "SELECT chunk_id, COUNT(*) FROM speaker_turns GROUP BY chunk_id"
             )}
-            bookmarks = {row["chunk_id"]: row["note"] or "" for row in db.execute(
-                "SELECT chunk_id, note FROM chunk_bookmarks"
-            )}
-            event_rows = db.execute("SELECT * FROM speech_events ORDER BY started,id").fetchall()
-            part_rows = db.execute("SELECT * FROM speech_event_chunks").fetchall()
-            interval_rows = db.execute("SELECT * FROM intervals ORDER BY started_at, id").fetchall()
-            span_chunk_ids = {row[0] for row in db.execute("SELECT DISTINCT chunk_id FROM chunk_speech_spans")}
         for row in rows:
             started, finished = meetings_mod.chunk_span(row)
             if row["status"] == "pending":
@@ -541,12 +527,13 @@ class Inbox:
                 "audio_playable": row["audio_state"] == "present" and Path(row["path"]).is_file(),
                 "audio_expires_at": row["audio_expires_at"],
                 "audio_pinned": bool(row["audio_pinned"]),
-                "bookmarked": row["id"] in bookmarks,
-                "bookmark_note": bookmarks.get(row["id"], ""),
                 "diarization_status": row["diarization_status"],
                 "speaker_turn_count": turn_counts.get(row["id"], 0),
             })
         events = []
+        with self.connect() as db:
+            event_rows = db.execute("SELECT * FROM speech_events ORDER BY started,id").fetchall()
+            part_rows = db.execute("SELECT * FROM speech_event_chunks").fetchall()
         parts_by_event = {}
         for part in part_rows:
             parts_by_event.setdefault(part["event_id"], []).append({
@@ -563,7 +550,7 @@ class Inbox:
             original = self.root / "events" / (row["id"] + ".wav")
             source_playable = []
             for part in parts_by_event.get(row["id"], []):
-                chunk = rows_by_id.get(part["chunk_id"])
+                chunk = self.receipt(part["chunk_id"])
                 source_playable.append(bool(
                     chunk and chunk["audio_state"] == "present" and Path(chunk["path"]).is_file()
                 ))
@@ -580,6 +567,10 @@ class Inbox:
                 "enhanced_playable": enhanced.is_file(),
                 "enhancement_status": row["enhancement_status"] or "unavailable",
             })
+        with self.connect() as db:
+            interval_rows = db.execute(
+                "SELECT * FROM intervals ORDER BY started_at, id"
+            ).fetchall()
         intervals = []
         for row in interval_rows:
             started = meetings_mod.parse_utc(row["started_at"])
@@ -608,22 +599,17 @@ class Inbox:
             "speakers": None,
             "people": self.people(),
             "events": events,
-            "activity_shadow": self.activity_shadow_summary(start_utc, end_utc, rows=rows, span_chunk_ids=span_chunk_ids),
+            "activity_shadow": self.activity_shadow_summary(start_utc, end_utc),
         }
 
-    def activity_shadow_summary(self, start_utc, end_utc, rows=None, span_chunk_ids=None) -> dict:
+    def activity_shadow_summary(self, start_utc, end_utc) -> dict:
         evaluated = 0
         would_hold = 0
         would_upload = 0
         unknown = 0
         vad_complete = 0
         hold_vad_positive = 0
-        if rows is None:
-            rows = self.list_chunks()
-        if span_chunk_ids is None:
-            with self.connect() as db:
-                span_chunk_ids = {row[0] for row in db.execute("SELECT DISTINCT chunk_id FROM chunk_speech_spans")}
-        for row in rows:
+        for row in self.list_chunks():
             started, finished = meetings_mod.chunk_span(row)
             if finished <= start_utc or started >= end_utc:
                 continue
@@ -640,7 +626,10 @@ class Inbox:
             if row["vad_status"] != "complete":
                 continue
             vad_complete += 1
-            if decision == "would_hold" and row["id"] in span_chunk_ids:
+            with self.connect() as db:
+                spans = db.execute("SELECT 1 FROM chunk_speech_spans WHERE chunk_id=? LIMIT 1",
+                                   (row["id"],)).fetchone()
+            if decision == "would_hold" and spans:
                 hold_vad_positive += 1
         return {
             "evaluated": evaluated,
@@ -719,28 +708,18 @@ class Inbox:
         with self.connect() as db:
             db.execute("PRAGMA query_only=ON")
             row = db.execute(
-                "SELECT id, transcript, diarization_status, words_json FROM chunks WHERE id=?",
+                "SELECT id, transcript, diarization_status FROM chunks WHERE id=?",
                 (chunk_id,),
             ).fetchone()
             pending = voice_id.chunk_voice_pending(db, chunk_id) if row else False
-            bm = db.execute("SELECT note, tags_json FROM chunk_bookmarks WHERE chunk_id=?", (chunk_id,)).fetchone() if row else None
         if not row:
             return None
-        try:
-            words = json.loads(row["words_json"] or "[]")
-            if not isinstance(words, list):
-                words = []
-        except (TypeError, ValueError, json.JSONDecodeError):
-            words = []
         return {
             "id": chunk_id,
             "transcript": row["transcript"] or "",
             "diarization_status": row["diarization_status"],
             "diarization": self.diarization_summary(chunk_id),
             "speakers": self.speaker_turns(chunk_id),
-            "words": words[:2000],
-            "bookmarked": bool(bm),
-            "bookmark_note": bm["note"] if bm else "",
             "voice_pending": pending,
             "people": self.people(),
         }
@@ -807,55 +786,7 @@ class Inbox:
             voice_id.refresh_tracks(db, voice_id._tracks_for_turns(db, turn_ids))
             if enrolled.get("enrolled"):
                 voice_id.enqueue_unlabeled(db, "sample")
-            intel_mod.sync_chunk_speakers(db, turn["chunk_id"])
         return True
-
-    def search_transcripts(
-        self,
-        query: str = "",
-        *,
-        day_from: str | None = None,
-        day_to: str | None = None,
-        person_id: str | None = None,
-        bookmarked_only: bool = False,
-        limit: int = search_mod.DEFAULT_SEARCH_LIMIT,
-        offset: int = 0,
-    ) -> dict:
-        with self.connect() as db:
-            db.execute("PRAGMA query_only=ON")
-            return search_mod.search_chunks(
-                db,
-                query,
-                day_from=day_from,
-                day_to=day_to,
-                person_id=person_id,
-                bookmarked_only=bookmarked_only,
-                limit=limit,
-                offset=offset,
-            )
-
-    def set_bookmark(self, chunk_id: str, *, bookmarked: bool = True, note: str = "", tags: list[str] | None = None) -> dict | None:
-        with self.connect() as db:
-            return search_mod.set_bookmark(db, chunk_id, bookmarked=bookmarked, note=note, tags=tags)
-
-    def daily_digest(self, day: str) -> dict:
-        with self.connect() as db:
-            db.execute("PRAGMA query_only=ON")
-            return intel_mod.build_daily_digest(db, day)
-
-    def list_intelligence(self, *, day: str | None = None, kind: str | None = None, status: str | None = None, limit: int = 100) -> list[dict]:
-        with self.connect() as db:
-            db.execute("PRAGMA query_only=ON")
-            return intel_mod.list_intelligence(db, day=day, kind=kind, status=status, limit=limit)
-
-    def update_intelligence_status(self, item_id: str, status: str) -> dict | None:
-        with self.connect() as db:
-            return intel_mod.update_item_status(db, item_id, status)
-
-    def hindsight_export(self, day: str) -> dict:
-        with self.connect() as db:
-            db.execute("PRAGMA query_only=ON")
-            return intel_mod.build_hindsight_export(db, day)
 
 
 def cosine(left, right):

@@ -561,7 +561,7 @@ class VoiceIdentityTests(unittest.TestCase):
                 db.execute("PRAGMA user_version=7")
                 import meetings
                 meetings.migrate_schema(db)
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 9)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
                 self.assertEqual(db.execute("SELECT count(*) FROM voice_vectors").fetchone()[0], 1)
                 self.assertEqual(db.execute("SELECT count(*) FROM voice_samples").fetchone()[0], 0)
                 labels = {

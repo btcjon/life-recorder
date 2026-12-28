@@ -998,8 +998,10 @@ def main():
     parser.add_argument("--model", type=Path)
     parser.add_argument("--whisper", default=shutil.which("whisper-cli"))
     parser.add_argument("--ffmpeg", default=shutil.which("ffmpeg"))
-    parser.add_argument("--engine", choices=("parakeet", "mlx", "whisper"),
+    parser.add_argument("--engine", choices=("blood-hex", "parakeet", "mlx", "whisper"),
                         help="ASR engine. Default: mlx when both MLX flags exist, otherwise whisper")
+    parser.add_argument("--blood-hex", type=Path, default=asr_mod.DEFAULT_BLOOD_HEX,
+                        help="Path to blood-hex binary (used with --engine blood-hex)")
     parser.add_argument("--mlx-command", help="Optional isolated mlx_whisper CLI; live default remains whisper.cpp")
     parser.add_argument("--mlx-model", help="Local MLX model directory; used only with --mlx-command")
     parser.add_argument("--parakeet-cli", type=Path, default=asr_mod.DEFAULT_PARAKEET_CLI)
@@ -1029,6 +1031,10 @@ def main():
     engine = asr_mod.resolve_engine(args.engine, args.mlx_command, args.mlx_model)
     if engine == "whisper" and args.model and (not args.model.is_file() or not args.whisper or not args.ffmpeg):
         parser.error("Transcription requires an existing model, whisper-cli, and ffmpeg")
+    if engine == "blood-hex":
+        hex_path = Path(args.blood_hex)
+        if not args.ffmpeg or not hex_path.is_file():
+            parser.error("Blood Hex engine requires ffmpeg and a blood-hex binary")
     if engine == "parakeet":
         if not args.ffmpeg or not Path(args.parakeet_cli).is_file() or not Path(args.parakeet_model_dir).is_dir():
             parser.error("Parakeet requires ffmpeg, fluidaudiocli, and a local model directory")
@@ -1038,6 +1044,7 @@ def main():
         engine=engine, ffmpeg=args.ffmpeg, model=args.model, whisper=args.whisper,
         mlx_command=args.mlx_command, mlx_model=args.mlx_model,
         parakeet_cli=args.parakeet_cli, parakeet_model_dir=args.parakeet_model_dir,
+        blood_hex=args.blood_hex,
     )
     server = Receiver((args.host, args.port), Handler)
     server.inbox = inbox
@@ -1049,7 +1056,7 @@ def main():
         server.socket = context.wrap_socket(server.socket, server_side=True)
     stop = threading.Event()
     transcribe_ok = bool(args.ffmpeg) and (
-        engine == "parakeet" or engine == "mlx" or (args.model and args.whisper)
+        engine == "blood-hex" or engine == "parakeet" or engine == "mlx" or (args.model and args.whisper)
     )
     if transcribe_ok:
         threading.Thread(target=worker,

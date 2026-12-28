@@ -44,10 +44,21 @@
 				<key>NSIncludesSubdomains</key>
 				<false/>
 			</dict>
+		<key>rig-big.tailf3d7b6.ts.net</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSExceptionMinimumTLSVersion</key>
+				<string>TLSv1.2</string>
+				<key>NSExceptionRequiresForwardSecrecy</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<false/>
+			</dict>
 		</dict>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Send recorded audio securely to your Mac for transcription.</string>
+	<string>Send recorded audio securely to your server for transcription.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record your audio while the recorder is on, including when the screen is locked.</string>
 	<key>UIApplicationSceneManifest</key>
